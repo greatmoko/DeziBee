@@ -85,7 +85,7 @@ function focusCard(cardId, opts = {}) {
   const o = cardOuterSize(c);
   const w = o.w, h = o.h;
   state.scale = opts.scale || Math.min(1.2, Math.max(0.3,
-    Math.min((v.clientWidth - 120) / w, (v.clientHeight - 120) / h)));
+    Math.min((v.clientWidth - 40) / w, (v.clientHeight - 40) / h)));
   state.tx = v.clientWidth / 2 - (c.x + w / 2) * state.scale;
   state.ty = v.clientHeight / 2 - (c.y + h / 2) * state.scale;
   applyTransform();
@@ -105,17 +105,33 @@ function markSelected() {
 /* 视口交互：空白拖拽平移；滚轮缩放；快捷键 */
 function bindViewport() {
   const vp = $('#viewport');
-  vp.addEventListener('mousedown', (e) => {
-    if (e.target.closest('.proto-card')) return;
-    state.panning = { sx: e.clientX, sy: e.clientY, tx: state.tx, ty: state.ty };
+  vp.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('.proto-card')) return;
+    e.preventDefault();
+    state.panning = { pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, tx: state.tx, ty: state.ty };
+    vp.setPointerCapture(e.pointerId);
     vp.classList.add('panning');
   });
+  function endPan(e) {
+    if (!state.panning || (e && e.pointerId !== state.panning.pointerId)) return;
+    const pointerId = state.panning.pointerId;
+    state.panning = null;
+    vp.classList.remove('panning');
+    if (vp.hasPointerCapture(pointerId)) vp.releasePointerCapture(pointerId);
+  }
+  vp.addEventListener('pointermove', (e) => {
+    if (!state.panning || e.pointerId !== state.panning.pointerId) return;
+    if (!(e.buttons & 1)) { endPan(e); return; }
+    state.tx = state.panning.tx + (e.clientX - state.panning.sx);
+    state.ty = state.panning.ty + (e.clientY - state.panning.sy);
+    applyTransform();
+  });
+  vp.addEventListener('pointerup', endPan);
+  vp.addEventListener('pointercancel', endPan);
+  vp.addEventListener('lostpointercapture', endPan);
+  window.addEventListener('blur', () => endPan());
   window.addEventListener('mousemove', (e) => {
-    if (state.panning) {
-      state.tx = state.panning.tx + (e.clientX - state.panning.sx);
-      state.ty = state.panning.ty + (e.clientY - state.panning.sy);
-      applyTransform();
-    } else if (state.dragging) {
+    if (state.dragging) {
       const d = state.dragging;
       const rec = cardIndex.get(d.cardId);
       if (!rec) return;
@@ -127,8 +143,7 @@ function bindViewport() {
     }
   });
   window.addEventListener('mouseup', () => {
-    state.panning = null; state.dragging = null;
-    vp.classList.remove('panning');
+    state.dragging = null;
   });
   vp.addEventListener('wheel', (e) => {
     e.preventDefault();

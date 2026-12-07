@@ -97,7 +97,7 @@ body.flow-fullscreen #canvasWrap { width: 100vw; }
     #eef0f3;
   cursor: grab;
 }
-#viewport.panning { cursor: grabbing; }
+#viewport.panning { cursor: grabbing; user-select: none; }
 /* 平移层（transform 只负责位移）+ 缩放层（zoom 重排渲染，缩放后文字/内容保持清晰不发糊） */
 #panner { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
@@ -215,3 +215,35 @@ body.flow-fullscreen #canvasWrap { width: 100vw; }
   pointer-events: none; text-align: center; line-height: 1.7;
 }
 .card-hint.hidden { display: none; }
+
+/* 另存为弹窗（无法调起系统保存面板时的兜底） */
+.saveas-overlay {
+  position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+  background: rgba(17, 24, 39, .38); padding: 24px;
+}
+.saveas-panel {
+  width: min(420px, 100%); background: #fff; border: 1px solid var(--border); border-radius: 14px;
+  padding: 18px 20px 16px; box-shadow: 0 24px 60px rgba(15, 23, 42, .28);
+}
+.saveas-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.saveas-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.saveas-close {
+  border: 0; background: transparent; color: var(--text2); font-size: 18px; line-height: 1;
+  padding: 2px 6px; border-radius: 6px; cursor: pointer;
+}
+.saveas-close:hover { background: #f1f3f6; color: var(--text); }
+.saveas-label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 6px; }
+.saveas-input {
+  width: 100%; box-sizing: border-box; height: 36px; padding: 0 10px; font-size: 13px; color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; background: #fff;
+}
+.saveas-input:focus { outline: 2px solid rgba(255, 159, 10, .35); border-color: #ff9f0a; }
+.saveas-hint { margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: var(--text2); }
+.saveas-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.saveas-btn {
+  height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px;
+  background: #fff; color: var(--text); font-size: 13px; cursor: pointer;
+}
+.saveas-btn.ghost:hover { background: #f7f8fa; }
+.saveas-btn.primary { background: #ff9f0a; border-color: #ff9f0a; color: #fff; font-weight: 600; }
+.saveas-btn.primary:hover { background: #f59300; }

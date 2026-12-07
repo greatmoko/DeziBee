@@ -76,8 +76,15 @@ function timestampSuffix(date = new Date()) {
 
 async function downloadWorkbench(data, suffix = '') {
   const html = await buildPortableHtml(data);
+  return downloadHtmlFile(html, suggestedWorkbenchFilename(data, suffix));
+}
+
+function suggestedWorkbenchFilename(data, suffix = '') {
   const title = String(data.project?.title || 'prototype').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/\.+$/g, '').trim() || 'prototype';
-  const filename = title + suffix + '-' + timestampSuffix() + '.html';
+  return title + suffix + '-' + timestampSuffix() + '.html';
+}
+
+function downloadHtmlFile(html, filename) {
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
@@ -87,4 +94,95 @@ async function downloadWorkbench(data, suffix = '') {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
   return filename;
+}
+
+/* 站内「另存为」弹窗：仅在无法调起系统保存面板时使用（Firefox/Safari/非安全上下文） */
+function askSaveAsName(suggested) {
+  return new Promise((resolve) => {
+    const overlay = el('div', 'saveas-overlay');
+    const panel = el('div', 'saveas-panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-label', '另存为');
+
+    const head = el('div', 'saveas-head');
+    head.appendChild(el('span', 'saveas-title', '另存为'));
+    const closeBtn = el('button', 'saveas-close', '×');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭');
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+
+    const label = el('label', 'saveas-label', '文件名');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'saveas-input';
+    input.value = suggested;
+    input.spellcheck = false;
+    label.appendChild(input);
+    panel.appendChild(label);
+    panel.appendChild(el('p', 'saveas-hint', '当前浏览器无法调起系统「另存为」面板，文件将按此文件名保存到浏览器默认下载目录。'));
+
+    const foot = el('div', 'saveas-foot');
+    const cancelBtn = el('button', 'saveas-btn ghost', '取消');
+    cancelBtn.type = 'button';
+    const okBtn = el('button', 'saveas-btn primary', '保存');
+    okBtn.type = 'button';
+    foot.appendChild(cancelBtn);
+    foot.appendChild(okBtn);
+    panel.appendChild(foot);
+    overlay.appendChild(panel);
+
+    const finish = (value) => {
+      document.removeEventListener('keydown', onKey, true);
+      overlay.remove();
+      resolve(value);
+    };
+    const confirm = () => {
+      let name = String(input.value || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '-');
+      if (!name) { input.focus(); return; }
+      if (!/\.html?$/i.test(name)) name += '.html';
+      finish(name);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); confirm(); }
+    };
+    okBtn.addEventListener('click', confirm);
+    cancelBtn.addEventListener('click', () => finish(null));
+    closeBtn.addEventListener('click', () => finish(null));
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) finish(null); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(overlay);
+    input.focus();
+    input.select();
+  });
+}
+
+/* 另存为：优先系统保存面板（可选目录+文件名），不支持时退回站内弹窗 */
+async function saveWorkbenchAs(data, suffix = '') {
+  const suggested = suggestedWorkbenchFilename(data, suffix);
+  let handle = null;
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      handle = await window.showSaveFilePicker({
+        suggestedName: suggested,
+        types: [{ description: 'HTML 文件', accept: { 'text/html': ['.html', '.htm'] } }],
+      });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return { cancelled: true, name: '', viaPicker: true };
+      handle = null; // SecurityError / NotAllowedError：退回站内弹窗
+    }
+  }
+  if (handle) {
+    const html = await buildPortableHtml(data);
+    const writable = await handle.createWritable();
+    await writable.write(new Blob([html], { type: 'text/html;charset=utf-8' }));
+    await writable.close();
+    return { cancelled: false, name: handle.name, viaPicker: true };
+  }
+  const name = await askSaveAsName(suggested);
+  if (!name) return { cancelled: true, name: '', viaPicker: false };
+  downloadHtmlFile(await buildPortableHtml(data), name);
+  return { cancelled: false, name, viaPicker: false };
 }

@@ -257,7 +257,7 @@ body.flow-fullscreen #canvasWrap { width: 100vw; }
     #eef0f3;
   cursor: grab;
 }
-#viewport.panning { cursor: grabbing; }
+#viewport.panning { cursor: grabbing; user-select: none; }
 /* 平移层（transform 只负责位移）+ 缩放层（zoom 重排渲染，缩放后文字/内容保持清晰不发糊） */
 #panner { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
@@ -376,6 +376,38 @@ body.flow-fullscreen #canvasWrap { width: 100vw; }
 }
 .card-hint.hidden { display: none; }
 
+/* 另存为弹窗（无法调起系统保存面板时的兜底） */
+.saveas-overlay {
+  position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+  background: rgba(17, 24, 39, .38); padding: 24px;
+}
+.saveas-panel {
+  width: min(420px, 100%); background: #fff; border: 1px solid var(--border); border-radius: 14px;
+  padding: 18px 20px 16px; box-shadow: 0 24px 60px rgba(15, 23, 42, .28);
+}
+.saveas-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.saveas-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.saveas-close {
+  border: 0; background: transparent; color: var(--text2); font-size: 18px; line-height: 1;
+  padding: 2px 6px; border-radius: 6px; cursor: pointer;
+}
+.saveas-close:hover { background: #f1f3f6; color: var(--text); }
+.saveas-label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 6px; }
+.saveas-input {
+  width: 100%; box-sizing: border-box; height: 36px; padding: 0 10px; font-size: 13px; color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; background: #fff;
+}
+.saveas-input:focus { outline: 2px solid rgba(255, 159, 10, .35); border-color: #ff9f0a; }
+.saveas-hint { margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: var(--text2); }
+.saveas-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.saveas-btn {
+  height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px;
+  background: #fff; color: var(--text); font-size: 13px; cursor: pointer;
+}
+.saveas-btn.ghost:hover { background: #f7f8fa; }
+.saveas-btn.primary { background: #ff9f0a; border-color: #ff9f0a; color: #fff; font-weight: 600; }
+.saveas-btn.primary:hover { background: #f59300; }
+
 </style>
 <!-- dezibee:styles:end -->
 </head>
@@ -428,7 +460,7 @@ body.flow-fullscreen #canvasWrap { width: 100vw; }
       <span class="prd-title">产品需求说明书</span>
       <span class="prd-actions">
         <button id="prdEditBtn" title="编辑产品需求说明书">✎ 编辑</button>
-        <button id="prdSaveBtn" class="hidden" title="下载更新后的 HTML（Ctrl+S）">✔ 保存</button>
+        <button id="prdSaveBtn" class="hidden" title="另存为新的 HTML（Ctrl+S）">✔ 保存</button>
         <button id="prdCancelBtn" class="hidden" title="放弃本次修改">✕ 取消</button>
         <button id="prdTocBtn" class="prd-toc-toggle is-open" aria-label="收起目录" aria-expanded="true" title="收起目录">☰</button>
       </span>
@@ -688,7 +720,7 @@ function focusCard(cardId, opts = {}) {
   const o = cardOuterSize(c);
   const w = o.w, h = o.h;
   state.scale = opts.scale || Math.min(1.2, Math.max(0.3,
-    Math.min((v.clientWidth - 120) / w, (v.clientHeight - 120) / h)));
+    Math.min((v.clientWidth - 40) / w, (v.clientHeight - 40) / h)));
   state.tx = v.clientWidth / 2 - (c.x + w / 2) * state.scale;
   state.ty = v.clientHeight / 2 - (c.y + h / 2) * state.scale;
   applyTransform();
@@ -708,17 +740,33 @@ function markSelected() {
 /* 视口交互：空白拖拽平移；滚轮缩放；快捷键 */
 function bindViewport() {
   const vp = $('#viewport');
-  vp.addEventListener('mousedown', (e) => {
-    if (e.target.closest('.proto-card')) return;
-    state.panning = { sx: e.clientX, sy: e.clientY, tx: state.tx, ty: state.ty };
+  vp.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('.proto-card')) return;
+    e.preventDefault();
+    state.panning = { pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, tx: state.tx, ty: state.ty };
+    vp.setPointerCapture(e.pointerId);
     vp.classList.add('panning');
   });
+  function endPan(e) {
+    if (!state.panning || (e && e.pointerId !== state.panning.pointerId)) return;
+    const pointerId = state.panning.pointerId;
+    state.panning = null;
+    vp.classList.remove('panning');
+    if (vp.hasPointerCapture(pointerId)) vp.releasePointerCapture(pointerId);
+  }
+  vp.addEventListener('pointermove', (e) => {
+    if (!state.panning || e.pointerId !== state.panning.pointerId) return;
+    if (!(e.buttons & 1)) { endPan(e); return; }
+    state.tx = state.panning.tx + (e.clientX - state.panning.sx);
+    state.ty = state.panning.ty + (e.clientY - state.panning.sy);
+    applyTransform();
+  });
+  vp.addEventListener('pointerup', endPan);
+  vp.addEventListener('pointercancel', endPan);
+  vp.addEventListener('lostpointercapture', endPan);
+  window.addEventListener('blur', () => endPan());
   window.addEventListener('mousemove', (e) => {
-    if (state.panning) {
-      state.tx = state.panning.tx + (e.clientX - state.panning.sx);
-      state.ty = state.panning.ty + (e.clientY - state.panning.sy);
-      applyTransform();
-    } else if (state.dragging) {
+    if (state.dragging) {
       const d = state.dragging;
       const rec = cardIndex.get(d.cardId);
       if (!rec) return;
@@ -730,8 +778,7 @@ function bindViewport() {
     }
   });
   window.addEventListener('mouseup', () => {
-    state.panning = null; state.dragging = null;
-    vp.classList.remove('panning');
+    state.dragging = null;
   });
   vp.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -1169,12 +1216,16 @@ async function savePrd() {
   const next = JSON.parse(JSON.stringify(D));
   next.prd = Object.assign({}, next.prd || {}, { sections: collectPrdEdits() });
   try {
-    const filename = await downloadWorkbench(next, '-updated');
+    const result = await saveWorkbenchAs(next, '-updated');
+    if (result.cancelled) {
+      setPrdStatus('已取消另存为，本次编辑仍保留。', 'ok');
+      return;
+    }
     D.prd = next.prd;
     state.prdEditing = false;
     setPrdButtons(false);
     renderPrd();
-    setPrdStatus('已下载 ' + filename + '；原文件未覆盖。', 'ok');
+    setPrdStatus('已另存为 ' + result.name + (result.viaPicker ? '' : '（保存到浏览器默认下载目录）') + '；原文件未覆盖。', 'ok');
   } catch (err) {
     setPrdStatus('保存失败：' + (err && err.message ? err.message : err), 'err');
   } finally {
@@ -1348,8 +1399,15 @@ function timestampSuffix(date = new Date()) {
 
 async function downloadWorkbench(data, suffix = '') {
   const html = await buildPortableHtml(data);
+  return downloadHtmlFile(html, suggestedWorkbenchFilename(data, suffix));
+}
+
+function suggestedWorkbenchFilename(data, suffix = '') {
   const title = String(data.project?.title || 'prototype').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/\.+$/g, '').trim() || 'prototype';
-  const filename = title + suffix + '-' + timestampSuffix() + '.html';
+  return title + suffix + '-' + timestampSuffix() + '.html';
+}
+
+function downloadHtmlFile(html, filename) {
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
@@ -1359,6 +1417,97 @@ async function downloadWorkbench(data, suffix = '') {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
   return filename;
+}
+
+/* 站内「另存为」弹窗：仅在无法调起系统保存面板时使用（Firefox/Safari/非安全上下文） */
+function askSaveAsName(suggested) {
+  return new Promise((resolve) => {
+    const overlay = el('div', 'saveas-overlay');
+    const panel = el('div', 'saveas-panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-label', '另存为');
+
+    const head = el('div', 'saveas-head');
+    head.appendChild(el('span', 'saveas-title', '另存为'));
+    const closeBtn = el('button', 'saveas-close', '×');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭');
+    head.appendChild(closeBtn);
+    panel.appendChild(head);
+
+    const label = el('label', 'saveas-label', '文件名');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'saveas-input';
+    input.value = suggested;
+    input.spellcheck = false;
+    label.appendChild(input);
+    panel.appendChild(label);
+    panel.appendChild(el('p', 'saveas-hint', '当前浏览器无法调起系统「另存为」面板，文件将按此文件名保存到浏览器默认下载目录。'));
+
+    const foot = el('div', 'saveas-foot');
+    const cancelBtn = el('button', 'saveas-btn ghost', '取消');
+    cancelBtn.type = 'button';
+    const okBtn = el('button', 'saveas-btn primary', '保存');
+    okBtn.type = 'button';
+    foot.appendChild(cancelBtn);
+    foot.appendChild(okBtn);
+    panel.appendChild(foot);
+    overlay.appendChild(panel);
+
+    const finish = (value) => {
+      document.removeEventListener('keydown', onKey, true);
+      overlay.remove();
+      resolve(value);
+    };
+    const confirm = () => {
+      let name = String(input.value || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, '-');
+      if (!name) { input.focus(); return; }
+      if (!/\.html?$/i.test(name)) name += '.html';
+      finish(name);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); confirm(); }
+    };
+    okBtn.addEventListener('click', confirm);
+    cancelBtn.addEventListener('click', () => finish(null));
+    closeBtn.addEventListener('click', () => finish(null));
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) finish(null); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(overlay);
+    input.focus();
+    input.select();
+  });
+}
+
+/* 另存为：优先系统保存面板（可选目录+文件名），不支持时退回站内弹窗 */
+async function saveWorkbenchAs(data, suffix = '') {
+  const suggested = suggestedWorkbenchFilename(data, suffix);
+  let handle = null;
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      handle = await window.showSaveFilePicker({
+        suggestedName: suggested,
+        types: [{ description: 'HTML 文件', accept: { 'text/html': ['.html', '.htm'] } }],
+      });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return { cancelled: true, name: '', viaPicker: true };
+      handle = null; // SecurityError / NotAllowedError：退回站内弹窗
+    }
+  }
+  if (handle) {
+    const html = await buildPortableHtml(data);
+    const writable = await handle.createWritable();
+    await writable.write(new Blob([html], { type: 'text/html;charset=utf-8' }));
+    await writable.close();
+    return { cancelled: false, name: handle.name, viaPicker: true };
+  }
+  const name = await askSaveAsName(suggested);
+  if (!name) return { cancelled: true, name: '', viaPicker: false };
+  downloadHtmlFile(await buildPortableHtml(data), name);
+  return { cancelled: false, name, viaPicker: false };
 }
 
 function init() {
@@ -1401,7 +1550,7 @@ function init() {
 
   $('#prdEditBtn').classList.remove('hidden');
   $('#prdEditBtn').title = '编辑产品需求说明书';
-  $('#prdSaveBtn').title = '下载新的 HTML（Ctrl+S）';
+  $('#prdSaveBtn').title = '另存为新的 HTML（Ctrl+S）';
   $('#prdEditBtn').addEventListener('click', enterPrdEdit);
   $('#prdSaveBtn').addEventListener('click', savePrd);
   $('#prdCancelBtn').addEventListener('click', cancelPrdEdit);

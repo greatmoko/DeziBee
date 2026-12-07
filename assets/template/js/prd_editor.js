@@ -68,12 +68,16 @@ async function savePrd() {
   const next = JSON.parse(JSON.stringify(D));
   next.prd = Object.assign({}, next.prd || {}, { sections: collectPrdEdits() });
   try {
-    const filename = await downloadWorkbench(next, '-updated');
+    const result = await saveWorkbenchAs(next, '-updated');
+    if (result.cancelled) {
+      setPrdStatus('已取消另存为，本次编辑仍保留。', 'ok');
+      return;
+    }
     D.prd = next.prd;
     state.prdEditing = false;
     setPrdButtons(false);
     renderPrd();
-    setPrdStatus('已下载 ' + filename + '；原文件未覆盖。', 'ok');
+    setPrdStatus('已另存为 ' + result.name + (result.viaPicker ? '' : '（保存到浏览器默认下载目录）') + '；原文件未覆盖。', 'ok');
   } catch (err) {
     setPrdStatus('保存失败：' + (err && err.message ? err.message : err), 'err');
   } finally {
