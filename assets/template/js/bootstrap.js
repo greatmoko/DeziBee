@@ -7,10 +7,13 @@ function init() {
   if (prdTitle) prdTitle.textContent = '产品需求说明书';
   buildNavTree();
   renderPrd();
+  state.selectedCardId = D.pages[0]?.cards?.[0]?.id || null;
   renderPage();
+  markSelected();
   bindViewport();
   bindPrdResizer();
-  syncPrdToPage(state.currentPageId);   // 首屏 PRD 跟随初始页面
+  if (D.pages[0]?.cards?.[0]?.prdId) openPrdForCard(state.selectedCardId);
+  else syncPrdToPage(state.currentPageId);
   // 首屏自动适应内容
   requestAnimationFrame(() => fitAll());
 
@@ -35,7 +38,7 @@ function init() {
 
   $('#prdEditBtn').classList.remove('hidden');
   $('#prdEditBtn').title = '编辑产品需求说明书';
-  $('#prdSaveBtn').title = '下载包含修改内容的 HTML（Ctrl+S）';
+  $('#prdSaveBtn').title = '下载新的 HTML（Ctrl+S）';
   $('#prdEditBtn').addEventListener('click', enterPrdEdit);
   $('#prdSaveBtn').addEventListener('click', savePrd);
   $('#prdCancelBtn').addEventListener('click', cancelPrdEdit);

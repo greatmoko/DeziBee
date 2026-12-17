@@ -17,7 +17,9 @@ function cardOuterSize(c) {
    滚动时浮现于内容之上，停止约 0.8 秒后自动淡出（移动端 overlay 风格） */
 const FRAME_EXTRAS =
   '<style>::-webkit-scrollbar{width:0;height:0}html{scrollbar-width:none}</style>' +
-  '<script>(function(){var bar=null,timer=0;function refresh(){' +
+  '<script>(function(){document.addEventListener("pointerdown",function(){' +
+  'parent.postMessage({type:"dezibee-card-select"},"*")},true);' +
+  'var bar=null,timer=0;function refresh(){' +
   'var de=document.documentElement,vh=de.clientHeight,sh=de.scrollHeight;' +
   'var st=de.scrollTop||document.body.scrollTop||0;' +
   'if(sh<=vh+1){if(bar)bar.style.opacity="0";return;}' +
@@ -30,6 +32,17 @@ const FRAME_EXTRAS =
   'clearTimeout(timer);timer=setTimeout(function(){bar.style.opacity="0"},800);}' +
   'addEventListener("scroll",refresh);addEventListener("resize",refresh);' +
   'addEventListener("load",function(){setTimeout(refresh,60)});})();<\/script>';
+
+window.addEventListener('message', (event) => {
+  if (event.data?.type !== 'dezibee-card-select') return;
+  const frame = Array.from(document.querySelectorAll('#world .proto-card iframe'))
+    .find(item => item.contentWindow === event.source);
+  const cardId = frame?.closest('.proto-card')?.dataset.cardId;
+  if (!cardId || state.selectedCardId === cardId) return;
+  state.selectedCardId = cardId;
+  markSelected();
+  openPrdForCard(cardId);
+});
 
 function renderPage() {
   buildCardIndex();
@@ -173,20 +186,21 @@ function drawLinks() {
       `${ax - as * Math.cos(ang + 0.45)},${ay - as * Math.sin(ang + 0.45)}`);
     arrow.setAttribute('class', 'link-arrow');
 
-    // 标签：触发（+条件）
+    // 标签：优先 label，其次 trigger / note；悬停显示条件与补充说明
+    const labelText = lnk.label || lnk.trigger || lnk.note || '';
     const label = document.createElementNS(SVG_NS, 'text');
     label.setAttribute('x', mx); label.setAttribute('y', my - 6);
     label.setAttribute('text-anchor', 'middle');
     label.setAttribute('class', 'link-label');
-    label.textContent = lnk.trigger || lnk.note || '';
+    label.textContent = labelText;
 
     svg.appendChild(path); svg.appendChild(arrow); svg.appendChild(label);
 
     // 悬停显示完整信息；点击 → 聚焦目标卡片并联动 PRD
-    const tip = [lnk.trigger, lnk.condition, lnk.note].filter(Boolean).join('　|　');
+    const tip = [lnk.label, lnk.trigger, lnk.condition, lnk.note].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join('　|　');
     if (tip) {
       path.addEventListener('mouseenter', () => { label.textContent = tip; path.classList.add('hl'); arrow.classList.add('hl'); label.classList.add('hl'); });
-      path.addEventListener('mouseleave', () => { label.textContent = lnk.trigger || lnk.note || ''; path.classList.remove('hl'); arrow.classList.remove('hl'); label.classList.remove('hl'); });
+      path.addEventListener('mouseleave', () => { label.textContent = labelText; path.classList.remove('hl'); arrow.classList.remove('hl'); label.classList.remove('hl'); });
     }
     path.addEventListener('click', () => focusCard(lnk.to));
   }
